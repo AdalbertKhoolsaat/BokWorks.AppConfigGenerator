@@ -30,7 +30,8 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" PrivateAssets="all" />
-		<PackageReference Include="System.Text.Json" Version="11.0.1" PrivateAssets="all" />
+		<!-- Must not exceed the System.Text.Json version shipped with the Roslyn host (.NET 10 SDK / VS); the generator cannot ship its own copy. -->
+		<PackageReference Include="System.Text.Json" Version="10.0.9" PrivateAssets="all" />
 	</ItemGroup>
 
 	<!-- Pack the analyzer DLL and props into the correct locations -->

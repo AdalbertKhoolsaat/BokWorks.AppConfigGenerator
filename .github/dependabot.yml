@@ -5,3 +5,7 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # Source generators run inside the compiler host; System.Text.Json must match the SDK's version.
+      - dependency-name: "System.Text.Json"
+        update-types: ["version-update:semver-major"]
