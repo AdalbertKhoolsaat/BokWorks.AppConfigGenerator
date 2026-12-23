@@ -200,6 +200,63 @@ public class AppConfigGeneratorTests
         Assert.Contains("""public const string Name = "test";""", source);
     }
 
+    [Theory]
+    [InlineData("""["a", "b\"c"]""", "string", """{ "a", "b\"c" }""")]
+    [InlineData("[true, false]", "bool", "{ true, false }")]
+    [InlineData("[1, 2]", "long", "{ 1L, 2L }")]
+    [InlineData("[1.5, 2.5]", "double", "{ 1.5, 2.5 }")]
+    [InlineData("[1, 2.5]", "double", "{ 1L, 2.5 }")]
+    [InlineData("[2.5, 1]", "double", "{ 2.5, 1L }")]
+    [InlineData("[]", "string", "{  }")]
+    public void PrimitiveArray_GeneratesReadOnlyList(string array, string type, string elements)
+    {
+        var result = GeneratorTestHelper.RunGenerator($$"""{ "top": {{array}}, "section": { "inner": {{array}} } }""");
+        var source = Assert.Single(result.GeneratedSources).SourceText.ToString();
+
+        var list = $"global::System.Collections.Generic.IReadOnlyList<{type}>";
+        var value = $"global::System.Array.AsReadOnly(new {type}[] {elements})";
+        Assert.Contains($"public static {list} Top {{ get; }} = {value};", source);
+        Assert.Contains($"public {list} Inner {{ get; }} = {value};", source);
+        Assert.Empty(result.Diagnostics);
+        GeneratorTestHelper.AssertCompiles(source);
+    }
+
+    [Theory]
+    [InlineData("""[{ "a": 1 }]""")]
+    [InlineData("""["a", 1]""")]
+    [InlineData("[1, true]")]
+    [InlineData("[[1]]")]
+    [InlineData("""["a", null]""")]
+    public void UnsupportedArray_IsSkippedWithWarning(string array)
+    {
+        var json = $$"""{ "top": {{array}}, "OAuth": { "Google": { "Scopes": {{array}}, "Id": "x" } } }""";
+        var result = GeneratorTestHelper.RunGenerator(json);
+        var source = Assert.Single(result.GeneratedSources).SourceText.ToString();
+
+        Assert.DoesNotContain("Scopes", source);
+        Assert.Contains("""public string Id { get; } = "x";""", source);
+        Assert.Equal(2, result.Diagnostics.Length);
+        Assert.All(result.Diagnostics, d =>
+        {
+            Assert.Equal("BWCFG002", d.Id);
+            Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, d.Severity);
+        });
+        Assert.Contains(result.Diagnostics, d => d.GetMessage().Contains("'top'"));
+        Assert.Contains(result.Diagnostics, d => d.GetMessage().Contains("'OAuth:Google:Scopes'"));
+        GeneratorTestHelper.AssertCompiles(source);
+    }
+
+    [Fact]
+    public void LocFile_ArrayFillsPlaceholderButBaseArrayWins()
+    {
+        var baseJson = """{ "placeholder": null, "both": ["base"] }""";
+        var locJson = """{ "placeholder": ["loc"], "both": ["loc1", "loc2"] }""";
+        var source = GeneratorTestHelper.GetGeneratedSource(baseJson, locJson);
+
+        Assert.Contains("""Placeholder { get; } = global::System.Array.AsReadOnly(new string[] { "loc" });""", source);
+        Assert.Contains("""Both { get; } = global::System.Array.AsReadOnly(new string[] { "base" });""", source);
+    }
+
     [Fact]
     public void MultipleTopLevelProperties_AllGenerated()
     {

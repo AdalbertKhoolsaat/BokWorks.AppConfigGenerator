@@ -9,5 +9,7 @@ updates:
       # Source generators run inside the compiler host; System.Text.Json must match the SDK's version.
       - dependency-name: "System.Text.Json"
         update-types: ["version-update:semver-major"]
+      # Minimum compiler version consumers need; next planned upgrade is with the .NET 12 LTS release.
+      - dependency-name: "Microsoft.CodeAnalysis.CSharp"
       # Deliberately pinned at 3.2.2.
       - dependency-name: "xunit.v3"

@@ -29,7 +29,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" PrivateAssets="all" />
+		<!-- Minimum compiler version consumers need; next planned upgrade is with the .NET 12 LTS release. -->
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" PrivateAssets="all" />
 		<!-- Must not exceed the System.Text.Json version shipped with the Roslyn host (.NET 10 SDK / VS); the generator cannot ship its own copy. -->
 		<PackageReference Include="System.Text.Json" Version="10.0.16" PrivateAssets="all" />
 	</ItemGroup>

@@ -67,6 +67,21 @@ internal static class GeneratorTestHelper
         Assert.Single(result.GeneratedSources);
         return result.GeneratedSources[0].SourceText.ToString();
     }
+
+    /// <summary>
+    /// Asserts the generated source compiles with C# 7.3, the default for netstandard2.0 consumers.
+    /// </summary>
+    public static void AssertCompiles(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp7_3));
+        var compilation = CSharpCompilation.Create(
+            "Generated",
+            [tree],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        Assert.Empty(compilation.GetDiagnostics());
+    }
 }
 
 internal sealed class InMemoryAdditionalText : AdditionalText

@@ -19,6 +19,14 @@ public class AppConfigGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnsupportedArray = new(
+        id: "BWCFG002",
+        title: "Unsupported array in settings file",
+        messageFormat: "Unsupported array at '{0}' was skipped: elements must be all strings, all booleans or all numbers",
+        category: "BokWorks.AppConfigGenerator",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var isRelease = context.AnalyzerConfigOptionsProvider.Select((opts, _) =>
@@ -81,7 +89,11 @@ public class AppConfigGenerator : IIncrementalGenerator
                 return;
             }
 
-            var source = GenerateClass(merged, asmName);
+            var unsupportedPaths = new List<string>();
+            var source = GenerateClass(merged, asmName, unsupportedPaths);
+            foreach (var path in unsupportedPaths)
+                ctx.ReportDiagnostic(Diagnostic.Create(UnsupportedArray, Location.None, path));
+
             ctx.AddSource("AppConfig.g.cs", SourceText.From(source, Encoding.UTF8));
         });
     }
@@ -139,6 +151,7 @@ public class AppConfigGenerator : IIncrementalGenerator
     private static object? ParseValue(JsonElement el) => el.ValueKind switch
     {
         JsonValueKind.Object => ParseObject(el),
+        JsonValueKind.Array => ParseArray(el),
         JsonValueKind.String => el.GetString(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
@@ -147,7 +160,68 @@ public class AppConfigGenerator : IIncrementalGenerator
         _ => null
     };
 
-    private static string GenerateClass(Dictionary<string, object?> values, string assemblyName)
+    private static ArrayValue ParseArray(JsonElement el)
+    {
+        string? elementType = null;
+        var literals = new List<string>();
+
+        foreach (var item in el.EnumerateArray())
+        {
+            string itemType, literal;
+            switch (ParseValue(item))
+            {
+                case string s:
+                    (itemType, literal) = ("string", $"\"{Escape(s)}\"");
+                    break;
+                case bool b:
+                    (itemType, literal) = ("bool", b ? "true" : "false");
+                    break;
+                case long i:
+                    (itemType, literal) = ("long", $"{i}L");
+                    break;
+                case double d:
+                    (itemType, literal) = ("double", d.ToString("G", System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    return ArrayValue.Unsupported;
+            }
+
+            if (elementType is null || elementType == itemType)
+                elementType = itemType;
+            else if (elementType is "long" or "double" && itemType is "long" or "double")
+                elementType = "double";
+            else
+                return ArrayValue.Unsupported;
+
+            literals.Add(literal);
+        }
+
+        // An empty array carries no type information; string matches how IConfiguration stores values.
+        return new ArrayValue(elementType ?? "string", literals);
+    }
+
+    private sealed class ArrayValue
+    {
+        public static readonly ArrayValue Unsupported = new("", new List<string>());
+
+        private readonly string _elementType;
+        private readonly List<string> _literals;
+
+        public ArrayValue(string elementType, List<string> literals)
+        {
+            _elementType = elementType;
+            _literals = literals;
+        }
+
+        public string TypeName => $"global::System.Collections.Generic.IReadOnlyList<{_elementType}>";
+
+        // Avoids collection expressions so the output compiles with older C# language versions.
+        public string Initializer =>
+            $"global::System.Array.AsReadOnly(new {_elementType}[] {{ {string.Join(", ", _literals)} }})";
+    }
+
+    private static string GenerateClass(
+        Dictionary<string, object?> values, string assemblyName, List<string> unsupportedPaths)
     {
         var ns = SanitizeIdentifier(assemblyName);
 
@@ -159,13 +233,14 @@ public class AppConfigGenerator : IIncrementalGenerator
         sb.AppendLine("{");
         sb.AppendLine("    public static partial class AppConfig");
         sb.AppendLine("    {");
-        WriteMembers(sb, values, indent: 2);
+        WriteMembers(sb, values, indent: 2, unsupportedPaths);
         sb.AppendLine("    }");
         sb.AppendLine("}");
         return sb.ToString();
     }
 
-    private static void WriteMembers(StringBuilder sb, Dictionary<string, object?> dict, int indent)
+    private static void WriteMembers(
+        StringBuilder sb, Dictionary<string, object?> dict, int indent, List<string> unsupportedPaths)
     {
         var pad = new string(' ', indent * 4);
         foreach (var kvp in dict)
@@ -179,8 +254,14 @@ public class AppConfigGenerator : IIncrementalGenerator
                     sb.AppendLine();
                     sb.AppendLine($"{pad}public partial class {className}");
                     sb.AppendLine($"{pad}{{");
-                    WriteNestedMembers(sb, nested, indent + 1);
+                    WriteNestedMembers(sb, nested, indent + 1, kvp.Key, unsupportedPaths);
                     sb.AppendLine($"{pad}}}");
+                    break;
+                case ArrayValue array when array == ArrayValue.Unsupported:
+                    unsupportedPaths.Add(kvp.Key);
+                    break;
+                case ArrayValue array:
+                    sb.AppendLine($"{pad}public static {array.TypeName} {name} {{ get; }} = {array.Initializer};");
                     break;
                 case string s:
                     sb.AppendLine($"{pad}public const string {name} = \"{Escape(s)}\";");
@@ -198,7 +279,8 @@ public class AppConfigGenerator : IIncrementalGenerator
         }
     }
 
-    private static void WriteNestedMembers(StringBuilder sb, Dictionary<string, object?> dict, int indent)
+    private static void WriteNestedMembers(
+        StringBuilder sb, Dictionary<string, object?> dict, int indent, string path, List<string> unsupportedPaths)
     {
         var pad = new string(' ', indent * 4);
         foreach (var kvp in dict)
@@ -212,8 +294,14 @@ public class AppConfigGenerator : IIncrementalGenerator
                     sb.AppendLine();
                     sb.AppendLine($"{pad}public partial class {className}");
                     sb.AppendLine($"{pad}{{");
-                    WriteNestedMembers(sb, nested, indent + 1);
+                    WriteNestedMembers(sb, nested, indent + 1, $"{path}:{kvp.Key}", unsupportedPaths);
                     sb.AppendLine($"{pad}}}");
+                    break;
+                case ArrayValue array when array == ArrayValue.Unsupported:
+                    unsupportedPaths.Add($"{path}:{kvp.Key}");
+                    break;
+                case ArrayValue array:
+                    sb.AppendLine($"{pad}public {array.TypeName} {name} {{ get; }} = {array.Initializer};");
                     break;
                 case string s:
                     sb.AppendLine($"{pad}public string {name} {{ get; }} = \"{Escape(s)}\";");

@@ -157,13 +157,19 @@ No manual `.csproj` edits required.
 | `123` (integer) | `const long` | `long { get; }` |
 | `1.5` (decimal) | `const double` | `double { get; }` |
 | `{ ... }` (object) | `partial class` + `static` property | `partial class` + instance property |
+| `[ ... ]` (array) | `static IReadOnlyList<T> { get; }` | `IReadOnlyList<T> { get; }` |
 | `null` | Omitted (placeholder) | Omitted (placeholder) |
+
+Array elements must be all strings, all booleans or all numbers. A mix of integers and decimals becomes `IReadOnlyList<double>`, and an empty array becomes `IReadOnlyList<string>`. Other arrays (objects, nested arrays, `null` elements, mixed types) are skipped with warning `BWCFG002`.
+
+When merging local override files, arrays are treated as a single value: an array in `appsettings.json` replaces the local one, even if it is empty. Use `null` as the placeholder.
 
 ## Diagnostics
 
 | ID | Description |
 |---|---|
 | `BWCFG001` | Invalid JSON in a settings file |
+| `BWCFG002` | Unsupported array was skipped; the message contains its path, e.g. `OAuth:GoogleDesktop:AdditionalScopes` |
 
 ## Requirements
 
